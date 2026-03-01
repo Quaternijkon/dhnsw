@@ -1,0 +1,10 @@
+--- hnswlib/hnswalg.h
++++ hnswlib/hnswalg.h
+@@ -1280,6 +1280,7 @@
+         }
+ 
+         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
++        // std::cout << "DEBUG: " << bare_bone_search << std::endl;
+         if (bare_bone_search) {
+             top_candidates = searchBaseLayerST<true>(
+                     currObj, query_data, std::max(ef_, k), isIdAllowed);

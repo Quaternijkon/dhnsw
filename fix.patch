@@ -1,0 +1,17 @@
+--- examples/cpp/distributed_hnsw.cpp
++++ examples/cpp/distributed_hnsw.cpp
+@@ -401 +401 @@
+-        // unsigned long long start_dist_counter = space.dist_count;
++        unsigned long long start_dist_counter = 0; // space.dist_count;
+@@ -431 +431 @@
+-        // unsigned long long after_top_dist = space.dist_count;
++        unsigned long long after_top_dist = 0; // space.dist_count;
+@@ -443 +443 @@
+-        // unsigned long long after_l1_dist = space.dist_count;
++        unsigned long long after_l1_dist = 0; // space.dist_count;
+@@ -518 +518 @@
+-              // unsigned long long before_l0_dist_cnt = space.dist_count;
++              unsigned long long before_l0_dist_cnt = 0; // space.dist_count;
+@@ -526 +526 @@
+-                // unsigned long long diff_d = 0;
++                unsigned long long diff_d = 0;

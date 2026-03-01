@@ -1,0 +1,5 @@
+--- examples/cpp/distributed_hnsw.cpp
++++ examples/cpp/distributed_hnsw.cpp
+@@ -518 +518 @@
+-              // unsigned long long before_l0_dist_cnt = space.dist_count;
++              unsigned long long before_l0_dist_cnt = 0; // space.dist_count;

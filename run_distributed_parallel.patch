@@ -1,0 +1,28 @@
+--- examples/cpp/distributed_hnsw.cpp
++++ examples/cpp/distributed_hnsw.cpp
+@@ -583,4 +583,4 @@
+     double search_time = std::chrono::duration_cast<std::chrono::microseconds>(t3 - t2).count() / 1e6;
+-    cout << "Search finished in " << search_time << " s" << endl;
+-    cout << "QPS: " << num_queries / search_time << endl;
++    cout << "Search time: " << search_time << " s, QPS: " << num_queries / search_time << endl;
+     cout << "Recall@10: " << recall / num_queries << endl;
+@@ -432,6 +432,7 @@
+     
+     // 5. Search
+     cout << "Searching..." << endl;
+     upper_index->setEf(EF_SEARCH_L1); // Set L1 ef
+ 
+     unsigned long long total_top_dist = 0;
+@@ -440,8 +441,10 @@
+     unsigned long long total_l1_hops = 0;
+     unsigned long long total_l0_dist = 0;
+     unsigned long long total_l0_hops = 0;
+     unsigned long long total_visited_shards = 0;
+ 
+     auto t2 = std::chrono::high_resolution_clock::now();
+-    // num_queries = std::min(num_queries, (size_t)300); // LIMIT FOR PROFILE
+-    for (size_t i = 0; i < num_queries; i++) {
+-        if (i % 1000 == 0) cout << "Processed " << i << " queries..." << endl;
++    #pragma omp parallel for reduction(+:recall)
++    for (size_t i = 0; i < num_queries; i++) {
+         const float* query = queries + i * dim;
