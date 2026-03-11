@@ -1,28 +1,17 @@
 --- examples/cpp/distributed_hnsw.cpp
 +++ examples/cpp/distributed_hnsw.cpp
-@@ -583,4 +583,4 @@
-     double search_time = std::chrono::duration_cast<std::chrono::microseconds>(t3 - t2).count() / 1e6;
--    cout << "Search finished in " << search_time << " s" << endl;
--    cout << "QPS: " << num_queries / search_time << endl;
-+    cout << "Search time: " << search_time << " s, QPS: " << num_queries / search_time << endl;
-     cout << "Recall@10: " << recall / num_queries << endl;
-@@ -432,6 +432,7 @@
-     
-     // 5. Search
-     cout << "Searching..." << endl;
-     upper_index->setEf(EF_SEARCH_L1); // Set L1 ef
- 
-     unsigned long long total_top_dist = 0;
-@@ -440,8 +441,10 @@
-     unsigned long long total_l1_hops = 0;
-     unsigned long long total_l0_dist = 0;
-     unsigned long long total_l0_hops = 0;
-     unsigned long long total_visited_shards = 0;
- 
-     auto t2 = std::chrono::high_resolution_clock::now();
--    // num_queries = std::min(num_queries, (size_t)300); // LIMIT FOR PROFILE
--    for (size_t i = 0; i < num_queries; i++) {
--        if (i % 1000 == 0) cout << "Processed " << i << " queries..." << endl;
-+    #pragma omp parallel for reduction(+:recall)
-+    for (size_t i = 0; i < num_queries; i++) {
-         const float* query = queries + i * dim;
+@@ -512,7 +512,7 @@
+         //    visited dynamically 
+         size_t max_shards_to_visit = std::min((size_t)5, candidate_shards.size());
+-        float best_l1_dist = candidate_shards[0].min_dist;
++        float best_l1_dist = candidate_shards[0].min_dist; // Unused if limit is 5 and condition commented, let's keep condition
+         
+         // final priority queue
+         std::priority_queue<std::pair<float, labeltype>, std::vector<std::pair<float, labeltype>>, CompareByFirst> final_results;
+@@ -524,7 +524,7 @@
+         
+         for (size_t k = 0; k < max_shards_to_visit; ++k) {
+-            // if (candidate_shards[k].min_dist > best_l1_dist * 1.4 && k >= 1) break;
++            if (candidate_shards[k].min_dist > best_l1_dist * 1.5 && k >= 2) break;
+             int shard_id = candidate_shards[k].shard_id;
+             tableint best_shard_ep = candidate_shards[k].best_shard_ep;

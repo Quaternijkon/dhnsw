@@ -1,0 +1,20 @@
+CXX ?= g++
+CXXFLAGS = -O3 -march=native -std=c++11 -fopenmp
+INCLUDES = -I/home/taig/dry/dHNSW/hnswlib -I/usr/include/hdf5/serial
+LDFLAGS = -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5
+
+TARGET = distributed_hnsw_hdf5
+SRC = examples/cpp/distributed_hnsw_hdf5.cpp
+
+.PHONY: all clean run
+
+all: $(TARGET)
+
+$(TARGET): $(SRC)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SRC) $(LDFLAGS) -o $(TARGET)
+
+run: $(TARGET)
+	./$(TARGET)
+
+clean:
+	rm -f $(TARGET)

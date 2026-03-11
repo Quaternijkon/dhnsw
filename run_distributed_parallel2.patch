@@ -1,0 +1,16 @@
+--- examples/cpp/distributed_hnsw.cpp
++++ examples/cpp/distributed_hnsw.cpp
+@@ -522,7 +522,7 @@
+         //    visited dynamically 
+-        size_t max_shards_to_visit = std::min((size_t)5, candidate_shards.size());
++        size_t max_shards_to_visit = std::min((size_t)2, candidate_shards.size());
+         float best_l1_dist = candidate_shards[0].min_dist; // Unused if limit is 5 and condition commented, let's keep condition
+         
+         // final priority queue
+@@ -534,7 +534,7 @@
+         
+         for (size_t k = 0; k < max_shards_to_visit; ++k) {
+-            if (candidate_shards[k].min_dist > best_l1_dist * 1.5 && k >= 2) break;
++            if (candidate_shards[k].min_dist > best_l1_dist * 1.4 && k >= 1) break;
+             int shard_id = candidate_shards[k].shard_id;
+             tableint best_shard_ep = candidate_shards[k].best_shard_ep;

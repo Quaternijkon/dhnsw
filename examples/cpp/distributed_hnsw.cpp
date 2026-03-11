@@ -20,9 +20,9 @@ using namespace hnswlib;
 size_t SUBSET_SIZE = 37000; // Size of Upper Index (L1 points)
 size_t M_GLOBAL = 32;
 size_t EF_CONSTRUCTION_L1 = 40;
-size_t EF_SEARCH_L1 = 40;
+size_t EF_SEARCH_L1 = 200;
 size_t EF_CONSTRUCTION_L0 = 40;
-size_t EF_SEARCH_L0 = 100;
+size_t EF_SEARCH_L0 = 150;
 size_t NLIST = 31;
 size_t MAX_ENTRY = 0; // 0 means unlimited (but limited by search result size)
 
@@ -249,22 +249,57 @@ tableint get_greedy_ep(HierarchicalNSW<float>* index, const float* query, SpaceI
     return currObj;
 }
 
+// Return the explicit level-1 entry node used to enter layer 0 for a new point,
+// computed on the current graph state before insertion.
+tableint get_level1_entry_before_insertion(HierarchicalNSW<float>* index, const float* query, SpaceInterface<float>& space) {
+    if (index->cur_element_count == 0 || index->enterpoint_node_ == (tableint)-1) {
+        return (tableint)-1;
+    }
+
+    tableint currObj = index->enterpoint_node_;
+    float curdist = space.get_dist_func()(query, index->getDataByInternalId(currObj), space.get_dist_func_param());
+
+    int max_level = index->maxlevel_;
+    for (int level = max_level; level > 0; level--) {
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            unsigned int *data = (unsigned int *) index->get_linklist_at_level(currObj, level);
+            int size = index->getListCount(data);
+            tableint *datal = (tableint *) (data + 1);
+            for (int j = 0; j < size; j++) {
+                tableint cand = datal[j];
+                float d = space.get_dist_func()(query, index->getDataByInternalId(cand), space.get_dist_func_param());
+                if (d < curdist) {
+                    curdist = d;
+                    currObj = cand;
+                    changed = true;
+                }
+            }
+        }
+    }
+    return currObj;
+}
+
 int main(int argc, char** argv) {
     if (argc >= 7) {
-        // Basic parsing: M, nlist, L1_ef, L1_ef_search, L0_ef, L0_ef_search
+        // Basic parsing (legacy-compatible):
+        // M, nlist(legacy/ignored for shard construction), L1_ef, L1_ef_search, L0_ef, L0_ef_search
         M_GLOBAL = atoi(argv[1]);
         NLIST = atoi(argv[2]);
         EF_CONSTRUCTION_L1 = atoi(argv[3]);
         EF_SEARCH_L1 = atoi(argv[4]);
+        EF_SEARCH_L1 = 200;
         EF_CONSTRUCTION_L0 = atoi(argv[5]);
         EF_SEARCH_L0 = atoi(argv[6]);
         if (argc > 7) MAX_ENTRY = atoi(argv[7]);
     }
 
-    cout << "Settings: M=" << M_GLOBAL << ", Shards=" << NLIST 
+    cout << "Settings: M=" << M_GLOBAL << ", RequestedShards=" << NLIST 
          << ", L1_ef_c=" << EF_CONSTRUCTION_L1 << ", L1_ef_s=" << EF_SEARCH_L1 
          << ", L0_ef_c=" << EF_CONSTRUCTION_L0 << ", L0_ef_s=" << EF_SEARCH_L0 
          << ", MaxEntry=" << MAX_ENTRY << endl;
+    cout << "Shard construction mode: derive shard ids from explicit level=1 entry ownership (ignore RequestedShards)" << endl;
 
     float* data = nullptr;
     size_t num_points, dim;
@@ -298,62 +333,74 @@ int main(int argc, char** argv) {
     std::shuffle(indices.begin(), indices.end(), g);
     std::vector<size_t> l1_indices(indices.begin(), indices.begin() + std::min(SUBSET_SIZE, num_points));
     
-    // Add points to Upper Index
-    for (size_t idx : l1_indices) {
+    // Add points to Upper Index (sequential) and capture explicit level-1 owner used
+    // to enter layer 0 at insertion time.
+    std::vector<tableint> l1_insert_level1_owner(SUBSET_SIZE, (tableint)-1);
+    for (size_t i = 0; i < l1_indices.size(); i++) {
+        size_t idx = l1_indices[i];
+        tableint level1_owner = get_level1_entry_before_insertion(upper_index, data + idx * dim, space);
+        tableint internal_id = (tableint)upper_index->cur_element_count;
         upper_index->addPoint(data + idx * dim, idx);
+
+        // If the graph did not yet have level>0 structure, fallback to self-owner.
+        if (level1_owner == (tableint)-1) {
+            level1_owner = internal_id;
+        }
+        if (internal_id < l1_insert_level1_owner.size()) {
+            l1_insert_level1_owner[internal_id] = level1_owner;
+        }
     }
     cout << "Upper Index built." << endl;
 
-    // 2. Clustering
-    cout << "Clustering L1 points..." << endl;
-    KMeans kmeans(NLIST, dim);
-    kmeans.train(data, num_points, l1_indices);
+    // 2. Assign Shards by explicit level-1 ownership captured at insertion.
+    cout << "Assigning shards by explicit level=1 ownership..." << endl;
 
-    // 3. Assign Shards
-    cout << "Assigning Shards..." << endl;
-    
-    // Map L1 (Internal ID) -> Shard ID
-    std::vector<int> l1_to_shard(SUBSET_SIZE);
-    
-    // Assign each L1 point to a shard using KMeans
+    // Map L1 internal ID -> shard ID.
+    std::vector<int> l1_to_shard(SUBSET_SIZE, -1);
+    std::unordered_map<tableint, int> level1_owner_to_shard;
+    int next_shard_id = 0;
+
     for (size_t i = 0; i < SUBSET_SIZE; i++) {
-        // L1 points are the first SUBSET_SIZE added?  
-        // We added points using `l1_indices`. 
-        // Upper Index `internal_id` corresponds to insertion order (0, 1, ...).
-        // But `getDataByInternalId(i)` gives the data.
-        float* vec = (float*)upper_index->getDataByInternalId(i);
-        l1_to_shard[i] = kmeans.predict(vec);
+        tableint level1_owner = l1_insert_level1_owner[i];
+        if (level1_owner == (tableint)-1) {
+            level1_owner = (tableint)i;
+        }
+
+        auto it = level1_owner_to_shard.find(level1_owner);
+        if (it == level1_owner_to_shard.end()) {
+            level1_owner_to_shard[level1_owner] = next_shard_id;
+            l1_to_shard[i] = next_shard_id;
+            next_shard_id++;
+        } else {
+            l1_to_shard[i] = it->second;
+        }
     }
-    
-    std::vector<std::vector<size_t>> shard_points(NLIST);
-    std::vector<int> point_to_shard(num_points);
+
+    size_t shard_count = (size_t)next_shard_id;
+    cout << "Derived shard count from explicit level=1 owners: " << shard_count << endl;
+
+    std::vector<int> point_to_shard(num_points, -1);
+    std::vector<size_t> shard_counts(shard_count, 0);
     
     // Assign ALL points (L0) based on L1 Entry Point
-    // Parallelize? It's slow.
     #pragma omp parallel for
     for (size_t i = 0; i < num_points; i++) {
         // Find EP in L1
         tableint ep = get_greedy_ep(upper_index, data + i * dim, space);
-        int s = l1_to_shard[ep];
-        
-        #pragma omp critical
-        {
-            shard_points[s].push_back(i);
-            point_to_shard[i] = s; // Use point index as label
-        }
+        point_to_shard[i] = l1_to_shard[ep];
+    }
+    
+    // Count sizes sequentially
+    for (size_t i = 0; i < num_points; i++) {
+        shard_counts[point_to_shard[i]]++;
     }
 
-    // Note: OpenMP might not be available or enabled. Sequential is safer for this example unless -fopenmp.
-    // Script doesn't have -fopenmp. I will change to sequential or add flag. 
-    // Just sequential for correctness.
-
     // 4. Build Shards (L0)
-    cout << "Building " << NLIST << " Shards (L0)..." << endl;
-    std::vector<HierarchicalNSW<float>*> shards(NLIST);
-    std::vector<std::unordered_map<unsigned int, unsigned int>> shard_label_map(NLIST); // label -> internal_id
-
-    for (size_t i = 0; i < NLIST; i++) {
-         size_t shard_size = shard_points[i].size();
+    cout << "Building " << shard_count << " Shards (L0)..." << endl;
+    std::vector<HierarchicalNSW<float>*> shards(shard_count, nullptr);
+    
+    for (size_t i = 0; i < shard_count; i++) {
+         size_t shard_size = shard_counts[i];
          cout << "Building shard " << i << " with " << shard_size << " points..." << endl;
          // Avoid 0 size
          if (shard_size == 0) continue;
@@ -361,19 +408,20 @@ int main(int argc, char** argv) {
          
          // Force maxlevel to 0 for these shards to ensure they are flat (only layer 0)
          shards[i]->mult_ = 0.0; // Force getRandomLevel to return 0
-         
-         std::vector<tableint> internal_ids(shard_size);
-         #pragma omp parallel for
-         for(size_t j=0; j<shard_size; j++) {
-             size_t idx = shard_points[i][j];
-             // addPoint is thread-safe.
-             // We pass level 0.
-             internal_ids[j] = shards[i]->addPoint(data + idx * dim, idx, 0);
-         }
-         for(size_t j=0; j<shard_size; j++) {
-             shard_label_map[i][shard_points[i][j]] = internal_ids[j];
-         }
     }
+    
+    std::vector<tableint> global_internal_ids(num_points);
+    
+    cout << "Inserting points into shards..." << endl;
+    // Flat parallel insert! Massive speedup.
+    #pragma omp parallel for
+    for (size_t i = 0; i < num_points; i++) {
+        int s = point_to_shard[i];
+        if (shards[s] != nullptr) {
+            global_internal_ids[i] = shards[s]->addPoint(data + i * dim, i, 0);
+        }
+    }
+    
     cout << "Shards built." << endl;
 
     // 5. Search
@@ -392,7 +440,7 @@ int main(int argc, char** argv) {
     auto start_time = std::chrono::high_resolution_clock::now();
     size_t hits_10 = 0;
 
-    // num_queries = std::min(num_queries, (size_t)300); // LIMIT FOR PROFILE
+    // // num_queries = std::min(num_queries, (size_t)300); // LIMIT FOR PROFILE
     float global_recall = 0;
     std::mutex counter_mutex;
 
@@ -446,101 +494,85 @@ int main(int argc, char** argv) {
         
         unsigned long long after_l1_dist = 0; // space.dist_count;
         // total_l1_dist += (after_l1_dist - after_top_dist);
-        total_l1_hops += (upper_index->metric_hops - prev_l1_h);
+        
+        
+        unsigned long local_l1_hops = upper_index->metric_hops - prev_l1_h;
+        #pragma omp atomic
+        total_l1_hops += local_l1_hops;
 
         // Limit Candidates using Heuristic (M) and MAX_ENTRY
-        upper_index->getNeighborsByHeuristic2(top_candidates, M_GLOBAL);
+        upper_index->getNeighborsByHeuristic2(top_candidates, EF_SEARCH_L1);
         
-        std::vector<tableint> entry_points;
+        // 1. Extract candidates directly with distance
+        struct EPCand { float dist; tableint id; };
+        std::vector<EPCand> entry_points;
         while (!top_candidates.empty()) {
-            entry_points.push_back(top_candidates.top().second);
+            entry_points.push_back({top_candidates.top().first, top_candidates.top().second});
             top_candidates.pop();
         }
-        if (MAX_ENTRY > 0 && entry_points.size() > MAX_ENTRY) {
-             std::reverse(entry_points.begin(), entry_points.end()); // Best first
-             entry_points.resize(MAX_ENTRY);
-        }
+        std::reverse(entry_points.begin(), entry_points.end()); // Now sorted ascending (closest first)
 
         // Identify Shards & Entry Points inside Shards
-        // Group Entry Points by Shard to search each shard only once
-        std::map<int, std::vector<tableint>> shard_to_eps;
-        std::priority_queue<std::pair<float, labeltype >> merged_results;
-
-        // cout << "Processing " << entry_points.size() << " entry points." << endl;
-
-        for (auto ep_internal : entry_points) {
-            if (ep_internal >= l1_to_shard.size()) {
-                continue;
-            }
-            int shard_id = l1_to_shard[ep_internal];
-            if (shard_id < 0 || shard_id >= shards.size()) {
-                continue;
-            }
-
-            if (shards[shard_id] != nullptr) {
-                shard_to_eps[shard_id].push_back(ep_internal);
-            }
-        }
-
-        // Limit the number of shards to process per query based on best ep distance
+        // Map: shard_id -> {best_ep_internal, min_dist}
         struct ShardCandidate {
             int shard_id;
-            tableint best_ep;
+            tableint best_shard_ep;
             float min_dist;
         };
-        std::vector<ShardCandidate> candidate_shards;
+        std::map<int, ShardCandidate> shard_best_ep;
 
-        for (auto& it : shard_to_eps) {
-            int shard_id = it.first;
-            auto& eps = it.second;
+        for (auto ep : entry_points) {
+            float dist = ep.dist;
+            tableint ep_internal = ep.id;
+            
+            if (ep_internal >= l1_to_shard.size()) continue;
+            
+            int shard_id = l1_to_shard[ep_internal];
+            if (shard_id < 0 || shard_id >= (int)shards.size() || !shards[shard_id]) continue;
 
-            // Find best EP for this shard among the candidates
-            tableint best_shard_ep = 0;
-            bool found_ep = false;
-            float min_dist_to_query = std::numeric_limits<float>::max();
-
-            for (auto ep_internal : eps) {
-                // Get label from Upper Index
-                labeltype label = upper_index->getExternalLabel(ep_internal);
-                
-                // Check if this label exists in the shard map
-                if (shard_id < shard_label_map.size() && shard_label_map[shard_id].count(label)) {
-                    tableint shard_ep = shard_label_map[shard_id][label];
-                    
-                    // We can re-calculate distance to query to pick the best one.
-                    const void* data_ptr = upper_index->getDataByInternalId(ep_internal);
-                    if (!data_ptr) {
-                        continue;
-                    }
-
-                    float d = space.get_dist_func()(query, data_ptr, space.get_dist_func_param());
-                    
-                    if (d < min_dist_to_query) {
-                        min_dist_to_query = d;
-                        best_shard_ep = shard_ep;
-                        found_ep = true;
-                    }
+            labeltype label = upper_index->getExternalLabel(ep_internal);
+            // Check if this label exists in the shard map
+            int real_shard_id = point_to_shard[label]; 
+            if (real_shard_id >= 0 && real_shard_id < (int)shards.size() && shards[real_shard_id]) {
+                tableint shard_ep = global_internal_ids[label];
+                if (shard_best_ep.find(real_shard_id) == shard_best_ep.end()) {
+                    shard_best_ep[real_shard_id] = {real_shard_id, shard_ep, dist};
                 }
-            }
-
-            if (found_ep) {
-                candidate_shards.push_back({shard_id, best_shard_ep, min_dist_to_query});
             }
         }
 
-        // Sort shards by distance of their best entry point
-        std::sort(candidate_shards.begin(), candidate_shards.end(), [](const ShardCandidate& a, const ShardCandidate& b) {
+        std::vector<ShardCandidate> candidate_shards;
+        for (auto& kv : shard_best_ep) {
+            candidate_shards.push_back(kv.second);
+        }
+        
+        // Sort candidate shards by their minimum entry point distance
+        std::sort(candidate_shards.begin(), candidate_shards.end(), [](const ShardCandidate& a, const ShardCandidate& b){
             return a.min_dist < b.min_dist;
         });
 
-        // Limit maximum shards we visit (e.g. max 3 or 4 shards out of 10)
-        int N_SEARCH_SHARDS = std::max(2, (int)(NLIST * 0.15)); size_t max_shards_to_visit = candidate_shards.size();
-        // LIMIT EXAMINED SHARDS
-        max_shards_to_visit = std::min(candidate_shards.size(), (size_t)N_SEARCH_SHARDS); 
+        // Determine how many shards to visit
+        size_t max_shards_to_visit = candidate_shards.size();
+        if (MAX_ENTRY > 0) {
+            max_shards_to_visit = std::min(max_shards_to_visit, (size_t)MAX_ENTRY);
+        } else {
+            // Distance-based dynamic cutoff
+            float best_dist = candidate_shards.empty() ? 0 : candidate_shards[0].min_dist;
+            size_t k_count = 0;
+            for (auto& cs : candidate_shards) {
+                // If the shard entry point distance is more than 30% further than the very best, skip it
+                // Or if we already visited 5 shards, cutoff.
+                if (k_count >= 10) break;
+                k_count++;
+            }
+            max_shards_to_visit = k_count;
+        }
+
+        std::priority_queue<std::pair<float, labeltype >> merged_results;
 
         for (size_t k = 0; k < max_shards_to_visit; ++k) {
             int shard_id = candidate_shards[k].shard_id;
-            tableint best_shard_ep = candidate_shards[k].best_ep;
+            tableint best_shard_ep = candidate_shards[k].best_shard_ep;
             
             unsigned long long before_l0_dist_cnt = 0; // space.dist_count;
             // unsigned long prev_l0_d = shards[shard_id]->metric_distance_computations; 
@@ -554,7 +586,13 @@ int main(int argc, char** argv) {
             unsigned long diff_h = shards[shard_id]->metric_hops - prev_l0_h;
             
             // total_l0_dist += diff_d;
+            
+            
+#pragma omp atomic
             total_l0_hops += diff_h;
+            
+            
+#pragma omp atomic
             total_visited_shards++;
 
             while (!shard_res.empty()) {
@@ -593,7 +631,10 @@ int main(int argc, char** argv) {
         // without more changes, but we will atomic update
         #pragma omp critical
         {
-            hits_10 += hits;
+            
+        
+#pragma omp atomic
+        hits_10 += hits;
             // total_visited_shards += ... (if needed) we're omitting for pure speed test
         }
     }

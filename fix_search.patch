@@ -1,0 +1,14 @@
+--- examples/cpp/distributed_hnsw.cpp
++++ examples/cpp/distributed_hnsw.cpp
+@@ -515,4 +515,4 @@
+                 // Or if we already visited 5 shards, cutoff.
+-                if (k_count >= 5) break;
+-                if (k_count > 1 && cs.min_dist > best_dist * 1.4) break;
++                if (k_count >= 10) break;
++                // if (k_count > 1 && cs.min_dist > best_dist * 1.4) break;
+                 k_count++;
+@@ -528,3 +528,3 @@
+             // Search Shard ONCE with a tight ef
+-            auto shard_res = shards[shard_id]->searchBaseLayerST<true, true>(best_shard_ep, query, 140);
++            auto shard_res = shards[shard_id]->searchBaseLayerST<true, true>(best_shard_ep, query, EF_SEARCH_L0);
+             

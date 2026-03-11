@@ -11,3 +11,5 @@ var/
 .vs/
 **.DS_Store
 *.pyc
+hnsw.bin
+hnsw_two_stage.bin
