@@ -1,0 +1,71 @@
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5...
+归一化数据集以支持 Angular (Cosine) 距离...
+构建 up_tier (Size: 36984)...
+up_tier 构建完成。
+训练 KMeans 进行聚类区分分片...
+分配所有数据到 down_tier 分片...
+构建 down_tier 各分片...
+Shard 0 size: 62606
+Shard 0 size: 62606
+Shard 1 size: 17016
+Shard 1 size: 17016
+Shard 2 size: 22305
+Shard 2 size: 22305
+Shard 3 size: 45057
+Shard 3 size: 45057
+Shard 4 size: 53215
+Shard 4 size: 53215
+Shard 5 size: 20896
+Shard 5 size: 20896
+Shard 6 size: 13561
+Shard 6 size: 13561
+Shard 7 size: 86172
+Shard 7 size: 86172
+Shard 8 size: 69042
+Shard 8 size: 69042
+Shard 9 size: 40731
+Shard 9 size: 40731
+Shard 10 size: 27857
+Shard 10 size: 27857
+Shard 11 size: 40763
+Shard 11 size: 40763
+Shard 12 size: 28096
+Shard 12 size: 28096
+Shard 13 size: 27238
+Shard 13 size: 27238
+Shard 14 size: 19081
+Shard 14 size: 19081
+Shard 15 size: 26101
+Shard 15 size: 26101
+Shard 16 size: 34720
+Shard 16 size: 34720
+Shard 17 size: 28121
+Shard 17 size: 28121
+Shard 18 size: 94774
+Shard 18 size: 94774
+Shard 19 size: 21428
+Shard 19 size: 21428
+Shard 20 size: 22247
+Shard 20 size: 22247
+Shard 21 size: 20365
+Shard 21 size: 20365
+Shard 22 size: 71874
+Shard 22 size: 71874
+Shard 23 size: 33036
+Shard 23 size: 33036
+Shard 24 size: 60803
+Shard 24 size: 60803
+Shard 25 size: 57348
+Shard 25 size: 57348
+Shard 26 size: 28123
+Shard 26 size: 28123
+Shard 27 size: 23331
+Shard 27 size: 23331
+Shard 28 size: 24944
+Shard 28 size: 24944
+Shard 29 size: 42690
+Shard 29 size: 42690
+Shard 30 size: 19973
+Shard 30 size: 19973
+down_tier 各分片构建完成。
+开启搜索查询测试...

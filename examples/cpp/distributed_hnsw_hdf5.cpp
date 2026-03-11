@@ -83,9 +83,9 @@ int main() {
     size_t M_GLOBAL = 32;          // 构建时使用的 M 参数
     size_t EF_CONSTRUCTION = 100;  // 构建时的 ef_construction 参数
     size_t EF_SEARCH_UP = 100;     // up_tier 搜索时的 ef
-    size_t EF_SEARCH_DOWN = 40;   // down_tier 每个分片搜索时的 ef
+    size_t EF_SEARCH_DOWN = 100;   // down_tier 每个分片搜索时的 ef
 
-    string hdf5_path = "/home/taig/dry/dHNSW/hnswlib/datasets/sift-128-euclidean.hdf5";
+    string hdf5_path = "/home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5";
 
     cout << "Loading test data from " << hdf5_path << "..." << endl;
     Dataset2DFloat train_data;
@@ -104,35 +104,94 @@ int main() {
     size_t dim = train_data.cols;
     size_t num_queries = test_data.rows;
 
-    // 假设使用的是 L2, 对于 sift-128-euclidean 应该使用 L2Space 并且不需要 normalize
-    L2Space space(dim);
+    bool USE_ANGULAR_DISTANCE = true; // 切换距离计算方式: true为Angular (Cosine/IP), false为Euclidean (L2)
+    SpaceInterface<float>* space;
+    if (USE_ANGULAR_DISTANCE) {
+        space = new InnerProductSpace(dim);
+        
+        cout << "归一化数据集以支持 Angular (Cosine) 距离..." << endl;
+        #pragma omp parallel for
+        for (size_t i = 0; i < N; i++) {
+            float sum = 0;
+            for (size_t j = 0; j < dim; j++) sum += train_data.data[i * dim + j] * train_data.data[i * dim + j];
+            float norm = std::sqrt(sum);
+            if (norm > 1e-6) {
+                for (size_t j = 0; j < dim; j++) train_data.data[i * dim + j] /= norm;
+            }
+        }
+        #pragma omp parallel for
+        for (size_t i = 0; i < num_queries; i++) {
+            float sum = 0;
+            for (size_t j = 0; j < dim; j++) sum += test_data.data[i * dim + j] * test_data.data[i * dim + j];
+            float norm = std::sqrt(sum);
+            if (norm > 1e-6) {
+                for (size_t j = 0; j < dim; j++) test_data.data[i * dim + j] /= norm;
+            }
+        }
+    } else {
+        space = new L2Space(dim);
+    }
 
-    // 1. 构建 up_tier
-    size_t SUBSET_SIZE = N / M_GLOBAL;
-    cout << "构建 up_tier (Size: " << SUBSET_SIZE << ")..." << endl;
+    bool USE_L2_KMEANS = false; // 开启: 严格3阶段嵌套骨干构建(独立抽样); 关闭: 原版一锅端
+    bool USE_MULTIPLE_ENTRY_POINTS = true; // 是否在 L0 阶段同时馈入所有收集到的 L1 entry_points
+    bool DYNAMIC_EF_SEARCH = true;         // 是否根据入口点数量动态分配该分片的 ef_search
+    size_t DYNAMIC_EF_BASE = 40;           // 动态 ef 的基础保底值
+    size_t DYNAMIC_EF_FACTOR = 4;          // 动态 ef：每一个入口点增加的大小
+
+    size_t SUBSET_SIZE = N / M_GLOBAL; // 子集一 (L1骨干)
     
-    // 随机选取 1/M 的数据构建 up_tier
     std::vector<size_t> indices(N);
     std::iota(indices.begin(), indices.end(), 0);
     std::mt19937 g(100);
     std::shuffle(indices.begin(), indices.end(), g);
-    std::vector<size_t> up_tier_indices(indices.begin(), indices.begin() + SUBSET_SIZE);
-
-    HierarchicalNSW<float>* up_tier_index = new HierarchicalNSW<float>(&space, SUBSET_SIZE, M_GLOBAL, EF_CONSTRUCTION);
     
-#pragma omp parallel for
-    for (size_t i = 0; i < SUBSET_SIZE; ++i) {
-        size_t point_id = up_tier_indices[i];
-        up_tier_index->addPoint(train_data.data.data() + point_id * dim, point_id);
-    }
-    cout << "up_tier 构建完成。" << endl;
-
-    // 2. 根据 L2 层运行平衡 KMeans 聚类 (这里使用 up_tier 中的所有点代替，即 up_tier 中级别较高级别的点)
-    cout << "训练 KMeans 对 up_tier 的点进行聚类区分分片..." << endl;
+    std::vector<size_t> up_tier_indices(indices.begin(), indices.begin() + SUBSET_SIZE);
+    
+    HierarchicalNSW<float>* up_tier_index = new HierarchicalNSW<float>(space, SUBSET_SIZE, M_GLOBAL, EF_CONSTRUCTION);
     KMeans kmeans(P, dim);
-    kmeans.train(train_data.data.data(), N, up_tier_indices);
+    
+    if (USE_L2_KMEANS) {
+        // 第一步：构建 top-L2 层 (子子集二)
+        size_t L2_SUBSET_SIZE = SUBSET_SIZE / M_GLOBAL; // 子子集二 (L2骨干)
+        cout << "启用 USE_L2_KMEANS 模式:" << endl;
+        cout << "[阶段 1] 抽取子子集二 (大长老, Size: " << L2_SUBSET_SIZE << ") 构建 top-L2 骨干并训练 KMeans..." << endl;
+        
+        std::vector<size_t> l2_tier_indices(up_tier_indices.begin(), up_tier_indices.begin() + L2_SUBSET_SIZE);
+        
+        // 我们利用一个仅含 L2 骨干的小型 HNSW 图先强行让其在内部成型，同时作为 kmeans 聚点
+        kmeans.train(train_data.data.data(), N, l2_tier_indices);
+        
+        cout << "[阶段 2] 用子子集二 (大长老) 优先铺垫 L1，然后接入剩余的子集一 (小长老，Size: " << SUBSET_SIZE << ")..." << endl;
+        // 先用子子集二构建L1骨干连接保证连通性
+        #pragma omp parallel for
+        for (size_t i = 0; i < L2_SUBSET_SIZE; ++i) {
+            size_t point_id = l2_tier_indices[i];
+            up_tier_index->addPoint(train_data.data.data() + point_id * dim, point_id);
+            // 避免并发 addPoint 重复添加，子集一插入时跳过前 L2_SUBSET_SIZE 个
+        }
+        
+        // 再用子集一完成L1层构建
+        #pragma omp parallel for
+        for (size_t i = L2_SUBSET_SIZE; i < SUBSET_SIZE; ++i) {
+            size_t point_id = up_tier_indices[i];
+            up_tier_index->addPoint(train_data.data.data() + point_id * dim, point_id);
+        }
+        cout << "top-L1 分层骨干图构建完成。" << endl;
+        
+    } else {
+        // 原版一锅端
+        cout << "构建 up_tier (Size: " << SUBSET_SIZE << ")..." << endl;
+        #pragma omp parallel for
+        for (size_t i = 0; i < SUBSET_SIZE; ++i) {
+            size_t point_id = up_tier_indices[i];
+            up_tier_index->addPoint(train_data.data.data() + point_id * dim, point_id);
+        }
+        cout << "up_tier 构建完成。" << endl;
+        cout << "训练 KMeans 进行聚类区分分片..." << endl;
+        kmeans.train(train_data.data.data(), N, up_tier_indices);
+    }
 
-    // 计算 up_tier 每个点所属的聚类 (分区标签)
+    // 计算 up_tier 每个点所属的聚类 (基于所属的 L2 分区)
     std::vector<int> point_to_shard(N, -1);
 #pragma omp parallel for
     for (size_t i = 0; i < up_tier_indices.size(); ++i) {
@@ -181,17 +240,44 @@ int main() {
         cout << "Shard " << p << " size: " << shard_counts[p] << endl;
         cout << "Shard " << p << " size: " << shard_counts[p] << endl;
         if(shard_counts[p] > 0) {
-            shards[p] = new HierarchicalNSW<float>(&space, shard_counts[p], M_GLOBAL, EF_CONSTRUCTION);
+            shards[p] = new HierarchicalNSW<float>(space, shard_counts[p], M_GLOBAL, EF_CONSTRUCTION);
         }
     }
 
     std::vector<tableint> per_shard_inserted_count(P, 0);
     // 串行分配（可改成并行）
-#pragma omp parallel for
-    for (size_t i = 0; i < N; ++i) {
-        int target_shard = point_to_shard[i];
-        if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
-            shards[target_shard]->addPoint(train_data.data.data() + i * dim, i);
+    if (USE_L2_KMEANS) {
+        cout << "[阶段 3] 优先将子集一 (小长老) 骨干注入各自的 L0 分片保证骨干连通性..." << endl;
+        #pragma omp parallel for
+        for (size_t i = 0; i < SUBSET_SIZE; ++i) {
+            size_t point_id = up_tier_indices[i];
+            int target_shard = point_to_shard[point_id];
+            if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
+                shards[target_shard]->addPoint(train_data.data.data() + point_id * dim, point_id);
+            }
+        }
+        
+        cout << "然后注入剩余所有数据全集完成 L0 层的构建..." << endl;
+        // 标记所有骨干点，避免后面重复插入
+        std::vector<bool> is_up_tier(N, false);
+        for(size_t pid : up_tier_indices) is_up_tier[pid] = true;
+        
+        #pragma omp parallel for
+        for (size_t i = 0; i < N; ++i) {
+            if (!is_up_tier[i]) {
+                int target_shard = point_to_shard[i];
+                if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
+                    shards[target_shard]->addPoint(train_data.data.data() + i * dim, i);
+                }
+            }
+        }
+    } else {
+        #pragma omp parallel for
+        for (size_t i = 0; i < N; ++i) {
+            int target_shard = point_to_shard[i];
+            if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
+                shards[target_shard]->addPoint(train_data.data.data() + i * dim, i);
+            }
         }
     }
     cout << "down_tier 各分片构建完成。" << endl;
@@ -239,16 +325,20 @@ int main() {
         }
         std::reverse(candidates.begin(), candidates.end()); // 按距离从小到大排序
 
-        // 提取每个分片唯一且最近的 entry_point (L1传下来的那个点)
-        std::unordered_map<int, labeltype> shard_to_ep;
+        // 提取每个分片的 entry_point (L1传下来的那些点)
+        std::unordered_map<int, std::vector<labeltype>> shard_to_eps;
         for (const auto& cand : candidates) {
             int shard = point_to_shard[cand.second];
-            if (shard_to_ep.find(shard) == shard_to_ep.end()) {
-                shard_to_ep[shard] = cand.second; // 记录该分片上距离query最近的点 (因为 candidates 有序)
+            if (!USE_MULTIPLE_ENTRY_POINTS) {
+                if (shard_to_eps.find(shard) == shard_to_eps.end()) {
+                    shard_to_eps[shard].push_back(cand.second); // 只保留最近的
+                }
+            } else {
+                shard_to_eps[shard].push_back(cand.second); // 保留全部
             }
         }
         
-        total_visited_shards += shard_to_ep.size();
+        total_visited_shards += shard_to_eps.size();
 
         // 第二步：在对应的 L0 partition 分区上执行真正的搜索，并以 L1 传递的具体点作 entry_point
         std::priority_queue<std::pair<float, labeltype>> final_results;
@@ -256,25 +346,30 @@ int main() {
         long local_query_l0_hops = 0;
         size_t query_visited_shards = 0;
 
-        for (const auto& kv : shard_to_ep) {
+        for (const auto& kv : shard_to_eps) {
             int p_shard = kv.first;
-            labeltype ep_global_label = kv.second;
+            const auto& ep_global_labels = kv.second;
 
             if (p_shard >= 0 && p_shard < P && shards[p_shard]) {
-                // 将全局 label 转换为局部 internal_id
-                auto it = shards[p_shard]->label_lookup_.find(ep_global_label);
-                if (it != shards[p_shard]->label_lookup_.end()) {
-                    tableint internal_ep = it->second;
-
-                    // 使用底层的 searchBaseLayerST 直接在 L0 开始搜索 (以 internal_ep 作为唯一入口点)
-                    // 它不再从该分片的最高层开始下潜，而是直接从传下来的指定点在 L0 进行图遍历
-                    
-                    
+                std::vector<tableint> internal_eps;
+                for (labeltype ep : ep_global_labels) {
+                    auto it = shards[p_shard]->label_lookup_.find(ep);
+                    if (it != shards[p_shard]->label_lookup_.end()) {
+                        internal_eps.push_back(it->second);
+                    }
+                }
+                
+                if (!internal_eps.empty()) {
                     long shard_l0_hops = 0;
-                    auto shard_res = shards[p_shard]->searchBaseLayerST<true, true>(
-                        internal_ep, 
+                    size_t actual_ef_search = EF_SEARCH_DOWN;
+                    if (DYNAMIC_EF_SEARCH) {
+                        actual_ef_search = DYNAMIC_EF_BASE + DYNAMIC_EF_FACTOR * internal_eps.size();
+                    }
+                    
+                    auto shard_res = shards[p_shard]->searchBaseLayerST_MultiEP<true, true>(
+                        internal_eps, 
                         query, 
-                        EF_SEARCH_DOWN, nullptr, nullptr, &shard_l0_hops
+                        actual_ef_search, nullptr, nullptr, &shard_l0_hops
                     );
                     
                     
@@ -286,7 +381,7 @@ int main() {
                         auto item = shard_res.top();
                         shard_res.pop();
                         labeltype global_label = shards[p_shard]->getExternalLabel(item.second);
-                        final_results.push({item.first, global_label});
+                        final_results.push(std::make_pair(item.first, global_label));
                         if (final_results.size() > k_nearest) {
                             final_results.pop(); // 保持只有 top K
                         }

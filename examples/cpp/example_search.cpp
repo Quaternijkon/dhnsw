@@ -32,12 +32,12 @@ std::string getEnvStringOrDefault(const char* name, const std::string& default_v
 
 
 int main() {
-    const std::string dataset_path = "/home/taig/dry/dHNSW/hnswlib/datasets/sift-128-euclidean.hdf5";
+    const std::string dataset_path = "/home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5";
     int M = 32;                 // Tightly connected with internal dimensionality of the data
     int ef_construction = 100;  // Controls index search speed/build speed tradeoff
-    int ef_search = 40;         // Controls search accuracy/speed tradeoff
+    int ef_search = 2000;         // Controls search accuracy/speed tradeoff
     int k = 10;                  // Search top-k for recall@k
-    std::string metric = getEnvStringOrDefault("HNSW_METRIC", "l2");
+    std::string metric = getEnvStringOrDefault("HNSW_METRIC", "angular");
     if (metric != "angular" && metric != "l2") {
         throw std::runtime_error("HNSW_METRIC must be 'angular' or 'l2'");
     }

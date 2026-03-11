@@ -1,0 +1,81 @@
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/sift-128-euclidean.hdf5...
+构建 up_tier (Size: 31250)...
+up_tier 构建完成。
+提取 up_tier 中的 L2 层及以上节点作为大长老...
+L2 (大长老) 节点数量: 974
+训练 KMeans 进行聚类区分分片...
+分配所有数据到 down_tier 分片...
+构建 down_tier 各分片...
+Shard 0 size: 8939
+Shard 0 size: 8939
+Shard 1 size: 27955
+Shard 1 size: 27955
+Shard 2 size: 38019
+Shard 2 size: 38019
+Shard 3 size: 35587
+Shard 3 size: 35587
+Shard 4 size: 32315
+Shard 4 size: 32315
+Shard 5 size: 5932
+Shard 5 size: 5932
+Shard 6 size: 36781
+Shard 6 size: 36781
+Shard 7 size: 32148
+Shard 7 size: 32148
+Shard 8 size: 5861
+Shard 8 size: 5861
+Shard 9 size: 16458
+Shard 9 size: 16458
+Shard 10 size: 62734
+Shard 10 size: 62734
+Shard 11 size: 51505
+Shard 11 size: 51505
+Shard 12 size: 14388
+Shard 12 size: 14388
+Shard 13 size: 24530
+Shard 13 size: 24530
+Shard 14 size: 1943
+Shard 14 size: 1943
+Shard 15 size: 4727
+Shard 15 size: 4727
+Shard 16 size: 64828
+Shard 16 size: 64828
+Shard 17 size: 15778
+Shard 17 size: 15778
+Shard 18 size: 34171
+Shard 18 size: 34171
+Shard 19 size: 21277
+Shard 19 size: 21277
+Shard 20 size: 26926
+Shard 20 size: 26926
+Shard 21 size: 78422
+Shard 21 size: 78422
+Shard 22 size: 11073
+Shard 22 size: 11073
+Shard 23 size: 36957
+Shard 23 size: 36957
+Shard 24 size: 70825
+Shard 24 size: 70825
+Shard 25 size: 21571
+Shard 25 size: 21571
+Shard 26 size: 57708
+Shard 26 size: 57708
+Shard 27 size: 44598
+Shard 27 size: 44598
+Shard 28 size: 36484
+Shard 28 size: 36484
+Shard 29 size: 39561
+Shard 29 size: 39561
+Shard 30 size: 39999
+Shard 30 size: 39999
+down_tier 各分片构建完成。
+开启搜索查询测试...
+=== 测试结果 ===
+QPS: 12236.2
+Recall@10: 0.96969
+Avg Visited Shards per Query: 5.8021 (out of 31)
+Avg Hops per Query (Total): 342.737
+  - 非底层 Avg Hops per Query: 5.8077
+  - 底层 Avg Hops per Query: 336.929
+  - 底层每个访问的分片平均 Avg Hops: 40.7292
+平均每个query发生的距离计算次数: 5775.65
