@@ -29,11 +29,6 @@ class VisitedList {
 
     ~VisitedList() { delete[] mass; }
 };
-///////////////////////////////////////////////////////////
-//
-// Class for multi-threaded pool-management of VisitedLists
-//
-/////////////////////////////////////////////////////////
 
 class VisitedListPool {
     std::deque<VisitedList *> pool;
@@ -50,7 +45,7 @@ class VisitedListPool {
     VisitedList *getFreeVisitedList() {
         VisitedList *rez;
         {
-            std::unique_lock <std::mutex> lock(poolguard);
+            std::unique_lock<std::mutex> lock(poolguard);
             if (pool.size() > 0) {
                 rez = pool.front();
                 pool.pop_front();
@@ -63,7 +58,7 @@ class VisitedListPool {
     }
 
     void releaseVisitedList(VisitedList *vl) {
-        std::unique_lock <std::mutex> lock(poolguard);
+        std::unique_lock<std::mutex> lock(poolguard);
         pool.push_front(vl);
     }
 

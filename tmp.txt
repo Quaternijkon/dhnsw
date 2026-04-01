@@ -1,0 +1,151 @@
+                        q.push({v, new_d});
+                    }
+                }
+            }
+            
+            // 选出距离现有种子集合最远，同时适当考虑度数影响的节点作为新种子
+            float max_score = -1.0f;
+            tableint best_next = 0;
+            for(size_t u = 0; u < L1_SIZE; u++) {
+                // 排除孤岛点 (min_g_dist == max)
+                if (min_g_dist_to_seeds[u] < std::numeric_limits<float>::max() / 2) {
+                    float score = min_g_dist_to_seeds[u] * std::log(1.0f + degrees[u]);
+                    if (score > max_score && std::find(seeds.begin(), seeds.end(), u) == seeds.end()) {
+                        max_score = score;
+                        best_next = u;
+                    }
+                }
+            }
+            seeds.push_back(best_next);
+        }
+        
+        // 2. 将权重转换到 internal 维度并设置容量天花板
+        std::vector<size_t> internal_weights(L1_SIZE, 0);
+        for(size_t i=0; i<L1_SIZE; i++) {
+            internal_weights[i] = l1_weights_map[up_tier_index->getExternalLabel(i)];
+        }
+        
+        size_t total_weight = 0;
+        for(size_t w : internal_weights) total_weight += w;
+        size_t cap_per_shard = total_weight / P * 1.1; 
+        std::vector<size_t> shard_current_weight(P, 0);
+        
+        // 3. 基于边距和动态阻尼的全局多源图扩散 (Multi-source Dijkstra with Volume Damping)
+        using QueEle = std::pair<float, std::pair<float, std::pair<int, int>>>;
+        std::priority_queue<QueEle, std::vector<QueEle>, std::greater<QueEle>> pq;
+        
+        for (size_t p = 0; p < P; ++p) {
+            pq.push({0.0f, {0.0f, {seeds[p], p}}});
+        }
+        
+        size_t assigned_count = 0;
+        while(!pq.empty()) {
+            auto top = pq.top(); pq.pop();
+            float g_dist = top.second.first;
+            int u = top.second.second.first;
+            int p = top.second.second.second;
+            
+            if (internal_assigned[u] != -1) continue; 
+            if (shard_current_weight[p] + internal_weights[u] > cap_per_shard) continue;
+            
+            internal_assigned[u] = p;
+            shard_current_weight[p] += internal_weights[u];
+            assigned_count++;
+            
+            linklistsizeint* ll = up_tier_index->get_linklist0((tableint)u);
+            int count = *((unsigned short int*)ll);
+            tableint* neighbors = (tableint*)(ll + 1);
+            const void* u_data = up_tier_index->getDataByInternalId(u);
+            
+            for(int i = 0; i < count; i++) {
+                tableint v = neighbors[i];
+                if (internal_assigned[v] == -1) {
+                    const void* v_data = up_tier_index->getDataByInternalId(v);
+                    float edge_dist = up_tier_index->fstdistfunc_(u_data, v_data, up_tier_index->dist_func_param_);
+                    
+                    float new_g_dist = g_dist + edge_dist;
+                    
+                    // 完全摒弃空间位置(不再有KMeans中心坐标)，只依赖图的物理边延展
+                    float load_ratio = (float)shard_current_weight[p] / ((float)total_weight / P);
+                    float load_penalty = 1.0f + 12.0f * (load_ratio * load_ratio);
+                    
+                    float f_value = new_g_dist * load_penalty;
+                    
+                    pq.push({f_value, {new_g_dist, {v, p}}});
+                }
+            }
+        }
+        
+        // 4. 清理死胡同断层点
+        if (assigned_count < L1_SIZE) {
+            cout << "  - 注意: 有 " << (L1_SIZE - assigned_count) << " 个图上孤岛节点被遗漏，正在强行分配..." << endl;
+            for (size_t u = 0; u < L1_SIZE; u++) {
+                if (internal_assigned[u] == -1) {
+                    int best_p = -1;
+                    float min_d = 1e30;
+                    const float* u_data = train_data.data.data() + up_tier_index->getExternalLabel(u) * dim;
+                    
+                    for(int p=0; p<P; p++){
+                        if (shard_current_weight[p] < cap_per_shard * 1.5) { 
+                            const float* c_data = train_data.data.data() + up_tier_index->getExternalLabel(seeds[p]) * dim;
+                            float d = space->get_dist_func()(u_data, c_data, space->get_dist_func_param());
+                            if(d < min_d) { min_d = d; best_p = p; }
+                        }
+                    }
+                    if(best_p == -1) best_p = 0; 
+                    internal_assigned[u] = best_p;
+                    shard_current_weight[best_p] += internal_weights[u];
+                }
+            }
+        }
+        
+        for(size_t i = 0; i < L1_SIZE; i++) {
+            point_to_shard[up_tier_index->getExternalLabel(i)] = internal_assigned[i];
+        }
+
+    } else if (USE_BALANCED_KMEANS) {
+        cout << "使用平衡 KMeans 将 L1 节点及挂载的 L0 划分到聚类..." << endl;
+        auto assignments = kmeans.predict_balanced(train_data.data.data(), up_tier_indices, up_tier_weights);
+        for (size_t i = 0; i < up_tier_indices.size(); ++i) {
+            point_to_shard[up_tier_indices[i]] = assignments[i];
+        }
+    } else {
+        cout << "使用标准 KMeans 将 L1 节点划分到聚类..." << endl;
+        #pragma omp parallel for
+        for (size_t i = 0; i < up_tier_indices.size(); ++i) {
+            size_t point_id = up_tier_indices[i];
+            size_t shard_id = kmeans.predict(train_data.data.data() + point_id * dim);
+            point_to_shard[point_id] = shard_id;
+        }
+    }
+
+    // 2. 把L1的shard继承给对应的L0 (支持软冗余分配)
+    // 注意: PARTITION_METHOD==20时L0已直接分配shard，跳过此步
+    std::vector<size_t> shard_counts(P, 0);
+
+    if (PARTITION_METHOD != 20 && PARTITION_METHOD != 21 && PARTITION_METHOD != 22 && PARTITION_METHOD != 23) {
+    #pragma omp parallel for
+    for (size_t i = 0; i < N; ++i) {
+        std::vector<int> target_shards;
+        
+        if (ALLOCATION_METHOD == 0) {
+            // 方法0：纯单分配，只挂载到最近的 1 个 L1 所在的独立分片
+            bool found = false;
+            for (size_t j = 0; j < point_to_l1s[i].size(); ++j) {
+                int p = point_to_shard[point_to_l1s[i][j]];
+                if (p != -1) {
+                    target_shards.push_back(p);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) target_shards.push_back(i % P); // extreme fallback
+        } else if (ALLOCATION_METHOD == 1) {
+            // 方法1：最高票平局冗余 (Tie-Breaker Majority Voting) - 保留了绝大多数单分配，只在边界处打平时产生冗余
+            std::map<int, int> shard_votes;
+            for (size_t j = 0; j < point_to_l1s[i].size(); ++j) {
+                int ep_l1 = point_to_l1s[i][j];
+                int p = point_to_shard[ep_l1];
+                if (p != -1) shard_votes[p]++;
+            }
+            

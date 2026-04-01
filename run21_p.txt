@@ -1,0 +1,75 @@
+[override] PARTITION_METHOD=21
+[override] ALLOCATION_METHOD=2
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5...
+归一化数据集以支持 Angular (Cosine) 距离...
+构建 up_tier (Size: 36984)...
+up_tier 构建完成。
+训练 KMeans 进行聚类区分分片...
+==== 启用终极无敌连招：图感知稳健染色聚类 (Dijkstra Topology + KMeans++ Seeding) ====
+计算 L0 到 L1 的挂载权重和归属入口点...
+Progress L0->L1: 10%
+Progress L0->L1: 20%
+Progress L0->L1: 30%
+Progress L0->L1: 40%
+Progress L0->L1: 50%
+Progress L0->L1: 60%
+Progress L0->L1: 70%
+Progress L0->L1: 80%
+Progress L0->L1: 90%
+Progress L0->L1: 100%
+==== 启用 Method 21: 多层次图划分 (Multilevel KaFFPa-style) ====
+  [Step1完成] 邻接表构建完成
+  [Step2完成] 粗化: 36984 -> 19317 节点
+  [Step3完成] KMeans初始划分粗图
+  Coarse FM iter1: 1938 moves
+  Coarse FM iter2: 734 moves
+  Coarse FM iter3: 404 moves
+  Coarse FM iter4: 244 moves
+  Coarse FM iter5: 76 moves
+  Coarse FM iter6: 29 moves
+  Coarse FM iter7: 6 moves
+  Coarse FM iter8: 0 moves
+  [Step4完成] FM粗图细化
+  Fine FM iter1: 3636 moves
+  Fine FM iter2: 2080 moves
+  Fine FM iter3: 784 moves
+  Fine FM iter4: 373 moves
+  Fine FM iter5: 170 moves
+  [Method 21完成] L1权重范围: 15683 ~ 65206 (target=38177), 割边权重: 635545
+[索引膨胀率] 总分配数: 1183514 / 原始数据量: 1183514 => 膨胀率: 1x (0% overhead)
+[分配策略说明] L1用KMeans划分分片，L0通过搜索10个最近L1邻居进行投票:
+  ALLOCATION_METHOD=2: 找出最高票数，若max_vote>=2则分配到所有并列最高票分片；若最高票数只有1票则只分配到最近的那个分片
+构建 down_tier 各分片...
+Shard 0 size: 41992
+Shard 1 size: 41988
+Shard 2 size: 41994
+Shard 3 size: 34361
+Shard 4 size: 29561
+Shard 5 size: 41967
+Shard 6 size: 24764
+Shard 7 size: 41196
+Shard 8 size: 41425
+Shard 9 size: 33232
+Shard 10 size: 41932
+Shard 11 size: 48532
+Shard 12 size: 34359
+Shard 13 size: 15683
+Shard 14 size: 32215
+Shard 15 size: 17842
+Shard 16 size: 65206
+Shard 17 size: 23308
+Shard 18 size: 35621
+Shard 19 size: 35302
+Shard 20 size: 58552
+Shard 21 size: 31009
+Shard 22 size: 41988
+Shard 23 size: 34359
+Shard 24 size: 41940
+Shard 25 size: 41983
+Shard 26 size: 50946
+Shard 27 size: 41923
+Shard 28 size: 34362
+Shard 29 size: 41985
+Shard 30 size: 41987
+优先将子集一 (L1/小长老) 骨干注入各自的 L0 分片保证骨干作为入口点...
+然后基于预先寻找的 L1 入口点注入剩余的所有 L0 数据...

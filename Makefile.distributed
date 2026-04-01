@@ -1,5 +1,5 @@
 CXX ?= g++
-CXXFLAGS = -O3 -march=native -std=c++11 -fopenmp
+CXXFLAGS = -O3 -march=native -std=c++14 -fopenmp
 INCLUDES = -I/home/taig/dry/dHNSW/hnswlib -I/usr/include/hdf5/serial
 LDFLAGS = -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5
 

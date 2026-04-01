@@ -1,0 +1,52 @@
+int main() {
+    // 全局参数设置
+    size_t P = 31;                 // 聚类数/分片数
+    size_t M_GLOBAL = 32;          // 构建时使用的 M 参数
+    size_t EF_CONSTRUCTION = 100;  // 构建时的 ef_construction 参数
+    size_t EF_SEARCH_UP = 160;    // up_tier 搜索时的 ef
+    size_t EF_SEARCH_DOWN = 60;   // down_tier 每个分片搜索时的 ef
+
+    string hdf5_path = "/home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5";
+
+    bool USE_ANGULAR_DISTANCE = true;      // 切换距离计算方式: true为Angular (Cosine/IP), false为Euclidean (L2)
+    
+    bool USE_L2_KMEANS = false;
+    bool USE_BALANCED_KMEANS = true;
+    bool USE_GRAPH_TOPOLOGY_PARTITIONING = true; // 新增：终极拓扑染色开关
+    bool USE_MULTIPLE_ENTRY_POINTS = true; // 是否在 L0 阶段同时馈入所有收集到的 L1 entry_points
+    bool DYNAMIC_EF_SEARCH = true;         // 是否根据入口点数量动态分配该分片的 ef_search
+    size_t DYNAMIC_EF_BASE = 20;           // 动态 ef 的基础保底值
+    size_t DYNAMIC_EF_FACTOR = 4;          // 动态 ef：每一个入口点增加的大小
+
+    // 新增选项：L1 骨干图构建时，底层最大边数是否使用 2*M。 true: 2*M, false: M
+    bool UP_TIER_L0_IS_2M = false;
+    bool NAIVE_HNSW_BUILD = false; // 新模式：Baseline朴素全量构建分片HNSW
+    bool BUILD_L0_HIERARCHICAL = true; // 是否在底层分片构建完整的立体 HNSW 图（加速构建）。为 false 时所有节点都被强行压平在 level=0，构建慢但纯平。
+    
+    // 突破口 1: L1 层分片策略
+    // 0: 纯均衡 KMeans (无拓扑约束)
+    // 1: KMeans质心 + 受限 Dijkstra 拓扑染色 (原方案)
+    // 2: KMeans质心 + A* 拓扑染色 (引入空间距离惩罚)
+    // 3: 最小割拓扑边界退火
+    // 4: 纯图原生中心化 Hub 染色 (Pure Graph Hub Labeling)
+    std::unordered_map<size_t,int> extra22_map; // Method22副本shard映射 label->extra shard
+    int PARTITION_METHOD = 22;
+
+    // 突破口 3: 搜索阶段Shard剪枝 (Method 20专用)
+    // 用KMeans质心直接确定搜索哪些shard，而不依赖up_tier搜索结果
+    bool USE_SHARD_PRUNING = false;  // 开启后用质心距离筛选shard
+    size_t SHARD_PRUNING_K = 12;     // 只搜索query最近的K个质心对应的shard
+
+    // 突破口 2: 软冗余挂载 (Soft Overlap)
+    // L0 点在挂载时搜索最近的 K_OVERLAP 个 L1 点，分配到它们对应的所有独特分片中
+    int ALLOCATION_METHOD = 2; // 0: 纯单分配, 1: Tie-Breaker, 2: 并列最高票多分配(max_vote>=2), 3: 暴力全分配, 4: 所有>=2票全分配(旧逻辑)
+    if (const char* am_env = std::getenv("ALLOCATION_METHOD_OVERRIDE")) {
+        ALLOCATION_METHOD = std::atoi(am_env);
+        cout << "[override] ALLOCATION_METHOD=" << ALLOCATION_METHOD << endl;
+    }
+    size_t K_OVERLAP = 10;
+
+
+    size_t k_nearest = 10;                 // 查询返回的近邻数
+
+    cout << "Loading test data from " << hdf5_path << "..." << endl;

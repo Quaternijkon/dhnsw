@@ -1,0 +1,94 @@
+[override] PARTITION_METHOD=20
+[override] ALLOCATION_METHOD=3
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5...
+归一化数据集以支持 Angular (Cosine) 距离...
+构建 up_tier (Size: 36984)...
+up_tier 构建完成。
+训练 KMeans 进行聚类区分分片...
+==== 启用终极无敌连招：图感知稳健染色聚类 (Dijkstra Topology + KMeans++ Seeding) ====
+计算 L0 到 L1 的挂载权重和归属入口点...
+==== 启用 Method 20: L0/L1贪心KMeans直接分区 ====
+  L0分区: 14216 ~ 78924
+  L1分布: 413 ~ 2472 per shard
+[索引膨胀率] 总分配数: 4803410 / 原始数据量: 1183514 => 膨胀率: 4.0586x (305.86% overhead)
+[分配策略说明] L1用KMeans划分分片，L0通过搜索10个最近L1邻居进行投票:
+构建 down_tier 各分片...
+Shard 0 size: 681410
+Shard 1 size: 403824
+Shard 2 size: 505504
+Shard 3 size: 91967
+Shard 4 size: 80522
+Shard 5 size: 93370
+Shard 6 size: 75106
+Shard 7 size: 426344
+Shard 8 size: 153326
+Shard 9 size: 56148
+Shard 10 size: 151220
+Shard 11 size: 409580
+Shard 12 size: 133394
+Shard 13 size: 27866
+Shard 14 size: 47457
+Shard 15 size: 49603
+Shard 16 size: 162596
+Shard 17 size: 52310
+Shard 18 size: 59097
+Shard 19 size: 105509
+Shard 20 size: 157392
+Shard 21 size: 45549
+Shard 22 size: 144912
+Shard 23 size: 69861
+Shard 24 size: 85750
+Shard 25 size: 94892
+Shard 26 size: 106059
+Shard 27 size: 65857
+Shard 28 size: 84687
+Shard 29 size: 114811
+Shard 30 size: 67487
+优先将子集一 (L1/小长老) 骨干注入各自的 L0 分片保证骨干作为入口点...
+然后基于预先寻找的 L1 入口点注入剩余的所有 L0 数据...
+down_tier 各分片构建完成。
+=> L0 构建总耗时: 259.148 秒
+开启搜索查询测试...
+=== 测试结果 ===
+QPS: 369.852
+Recall@10: 0.96298
+Avg Visited Shards per Query: 22.5711 (out of 31)
+Avg Hops per Query (Total): 1990.63
+  - 非底层 Avg Hops per Query: 5.1905
+  - 底层 Avg Hops per Query: 1985.44
+  - 底层每个访问的分片平均 Avg Hops: 87.5332
+平均每个query发生的距离计算次数: 64018.3
+平均每次Hop发生的距离计算次数 (反映平均度数): 32.1598
+--- 真实图度数统计 ---
+up_tier (L1-only) 真实 L0 平均度数: 36.9434 (Nodes: 36984)
+Shard 0 真实 L0 平均度数: 37.9995 (Nodes: 681410)
+Shard 1 真实 L0 平均度数: 33.4784 (Nodes: 403824)
+Shard 2 真实 L0 平均度数: 33.5507 (Nodes: 505504)
+Shard 3 真实 L0 平均度数: 39.9135 (Nodes: 91967)
+Shard 4 真实 L0 平均度数: 36.8872 (Nodes: 80522)
+Shard 5 真实 L0 平均度数: 38.6175 (Nodes: 93370)
+Shard 6 真实 L0 平均度数: 30.7379 (Nodes: 75106)
+Shard 7 真实 L0 平均度数: 32.6716 (Nodes: 426344)
+Shard 8 真实 L0 平均度数: 38.965 (Nodes: 153326)
+Shard 9 真实 L0 平均度数: 34.6389 (Nodes: 56148)
+Shard 10 真实 L0 平均度数: 40.5526 (Nodes: 151220)
+Shard 11 真实 L0 平均度数: 25.667 (Nodes: 409580)
+Shard 12 真实 L0 平均度数: 28.7023 (Nodes: 133394)
+Shard 13 真实 L0 平均度数: 30.6541 (Nodes: 27866)
+Shard 14 真实 L0 平均度数: 32.9438 (Nodes: 47457)
+Shard 15 真实 L0 平均度数: 35.2484 (Nodes: 49603)
+Shard 16 真实 L0 平均度数: 34.2237 (Nodes: 162596)
+Shard 17 真实 L0 平均度数: 37.7558 (Nodes: 52310)
+Shard 18 真实 L0 平均度数: 30.4421 (Nodes: 59097)
+Shard 19 真实 L0 平均度数: 19.186 (Nodes: 105509)
+Shard 20 真实 L0 平均度数: 41.2577 (Nodes: 157392)
+Shard 21 真实 L0 平均度数: 30.0127 (Nodes: 45549)
+Shard 22 真实 L0 平均度数: 22.488 (Nodes: 144912)
+Shard 23 真实 L0 平均度数: 36.2613 (Nodes: 69861)
+Shard 24 真实 L0 平均度数: 36.7537 (Nodes: 85750)
+Shard 25 真实 L0 平均度数: 36.0735 (Nodes: 94892)
+Shard 26 真实 L0 平均度数: 39.9988 (Nodes: 106059)
+Shard 27 真实 L0 平均度数: 33.8227 (Nodes: 65857)
+Shard 28 真实 L0 平均度数: 35.1289 (Nodes: 84687)
+Shard 29 真实 L0 平均度数: 38.235 (Nodes: 114811)
+Shard 30 真实 L0 平均度数: 36.7554 (Nodes: 67487)

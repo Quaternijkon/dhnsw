@@ -1,0 +1,18 @@
+--- examples/cpp/distributed_hnsw_hdf5.cpp
++++ examples/cpp/distributed_hnsw_hdf5.cpp
+@@ -1014,2 +1014,21 @@
+         }
++    } else if (PARTITION_METHOD == 24) {
++        // Method 24: Method 20 (Direct KMeans) + Edge Margin Overlap directly at partition time
++        cout << "==== 启用 Method 24: KMS + Graph Edge Margin Partitioning ====" << endl;
++        #pragma omp parallel for
++        for (size_t i = 0; i < N; i++)
++            point_to_shard[i] = (int)kmeans.predict(train_data.data.data() + i * dim);
++        
++        size_t L1_SIZE = up_tier_index->cur_element_count;
++        for (size_t i = 0; i < L1_SIZE; i++) {
++            labeltype label = up_tier_index->getExternalLabel(i);
++            point_to_shard[label] = (int)kmeans.predict(train_data.data.data() + label * dim);
++        }
++        
++        // Let's ensure USE_SHARD_PRUNING is bypassed if needed or we configure something else. We can just use this as a hook to enable shard pruning safely.

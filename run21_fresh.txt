@@ -1,0 +1,28 @@
+[override] PARTITION_METHOD=21
+[override] ALLOCATION_METHOD=2
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5...
+归一化数据集以支持 Angular (Cosine) 距离...
+构建 up_tier (Size: 36984)...
+up_tier 构建完成。
+训练 KMeans 进行聚类区分分片...
+==== 启用终极无敌连招：图感知稳健染色聚类 (Dijkstra Topology + KMeans++ Seeding) ====
+计算 L0 到 L1 的挂载权重和归属入口点...
+==== 启用 Method 21: 多层次图划分 (Multilevel KaFFPa-style) ====
+  [Step1完成] 邻接表构建完成
+  [Step2完成] 粗化: 36984 -> 19342 节点
+  [Step3完成] KMeans初始划分粗图
+  Coarse FM iter1: 1934 moves
+  Coarse FM iter2: 653 moves
+  Coarse FM iter3: 391 moves
+  Coarse FM iter4: 189 moves
+  Coarse FM iter5: 112 moves
+  Coarse FM iter6: 56 moves
+  Coarse FM iter7: 60 moves
+  Coarse FM iter8: 44 moves
+  [Step4完成] FM粗图细化
+  Fine FM iter1: 3643 moves
+  Fine FM iter2: 2038 moves
+  Fine FM iter3: 1198 moves
+  Fine FM iter4: 503 moves
+  Fine FM iter5: 252 moves
+  [Method 21完成] L1权重范围: 15768 ~ 64358 (target=38177), 割边权重: 632669

@@ -1,0 +1,29 @@
+diff --git a/examples/cpp/distributed_hnsw_hdf5.cpp b/examples/cpp/distributed_hnsw_hdf5.cpp
+index e1b91bf..187d719 100644
+--- a/examples/cpp/distributed_hnsw_hdf5.cpp
++++ b/examples/cpp/distributed_hnsw_hdf5.cpp
+@@ -265,18 +265,20 @@ int main() {
+         #pragma omp parallel for
+         for (size_t i = 0; i < N; ++i) {
+             if (!is_up_tier[i]) {
+-                int target_shard = point_to_shard[i];
++                for (int target_shard : point_to_shards[i]) {
+                 if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
+                     shards[target_shard]->addPoint(train_data.data.data() + i * dim, i);
+                 }
+             }
++            }
+         }
+     } else {
+         #pragma omp parallel for
+         for (size_t i = 0; i < N; ++i) {
+-            int target_shard = point_to_shard[i];
+-            if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
+-                shards[target_shard]->addPoint(train_data.data.data() + i * dim, i);
++            for (int target_shard : point_to_shards[i]) {
++                if (target_shard >= 0 && target_shard < P && shards[target_shard] != nullptr) {
++                    shards[target_shard]->addPoint(train_data.data.data() + i * dim, i);
++                }
+             }
+         }
+     }

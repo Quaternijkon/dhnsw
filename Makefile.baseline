@@ -1,0 +1,12 @@
+CXX ?= g++
+CXXFLAGS = -O3 -march=native -fopenmp -std=c++14
+INCLUDES = -I./ -I./hnswlib -I/usr/include/hdf5/serial
+LDFLAGS = -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5
+
+all: baseline_optimal
+
+baseline_optimal: examples/cpp/baseline_optimal.cpp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) examples/cpp/baseline_optimal.cpp -o baseline_optimal $(LDFLAGS)
+
+clean:
+	rm -f baseline_optimal

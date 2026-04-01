@@ -1,0 +1,10 @@
+with open("Makefile.baseline", "w") as f:
+    f.write("CXX ?= g++\n")
+    f.write("CXXFLAGS = -O3 -march=native -fopenmp -std=c++14\n")
+    f.write("INCLUDES = -I./ -I./hnswlib -I/usr/include/hdf5/serial\n")
+    f.write("LDFLAGS = -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5\n\n")
+    f.write("all: baseline_optimal\n\n")
+    f.write("baseline_optimal: examples/cpp/baseline_optimal.cpp\n")
+    f.write("\t$(CXX) $(CXXFLAGS) $(INCLUDES) examples/cpp/baseline_optimal.cpp -o baseline_optimal $(LDFLAGS)\n\n")
+    f.write("clean:\n")
+    f.write("\trm -f baseline_optimal\n")

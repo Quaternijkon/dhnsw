@@ -1,0 +1,111 @@
+[override] ALLOCATION_METHOD=2
+==========================================
+===  Baseline Optimal Experiment Info  ===
+==========================================
+Dataset: /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5
+DISTANCE: Angular/Cosine
+PARTITION_METHOD = 22
+ALLOCATION_METHOD = 2
+P (Partitions) = 31
+M_GLOBAL = 32
+EF_CONSTRUCTION = 100
+EF_SEARCH_UP = 100
+EF_SEARCH_DOWN = 40
+K_OVERLAP = 10
+BUILD_L0_HIERARCHICAL = true
+==========================================
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5...
+归一化数据集以支持 Angular (Cosine) 距离...
+构建 up_tier (Size: 36984)...
+up_tier 构建完成。
+训练 KMeans 进行聚类区分分片...
+==== 启用终极无敌连招：图感知稳健染色聚类 (Dijkstra Topology + KMeans++ Seeding) ====
+计算 L0 到 L1 的挂载权重和归属入口点...
+==== 启用 Method 22: GP-ANN 多层次图划分 + 重叠分片 ====
+  Coarse FM 1:2108   Coarse FM 2:722   Coarse FM 3:323   Coarse FM 4:140   Coarse FM 5:62   Coarse FM 6:14   Coarse FM 7:7   Coarse FM 8:43 
+  Fine FM 1:3687   Fine FM 2:1938   Fine FM 3:809   Fine FM 4:628   Fine FM 5:288 
+  图划分: 权重15800~64395 割边=634706
+  重叠分片: 6549 个L1节点复制到第二shard
+[索引膨胀率] 总分配数: 1367974 / 原始数据量: 1183514 => 膨胀率: 1.15586x (15.5858% overhead)
+[分配策略说明] L1用KMeans划分分片，L0通过搜索10个最近L1邻居进行投票:
+  ALLOCATION_METHOD=2: 找出最高票数，若max_vote>=2则分配到所有并列最高票分片；若最高票数只有1票则只分配到最近的那个分片
+构建 down_tier 各分片...
+Shard 0 size: 55835
+Shard 1 size: 52415
+Shard 2 size: 51304
+Shard 3 size: 33891
+Shard 4 size: 25206
+Shard 5 size: 46650
+Shard 6 size: 22978
+Shard 7 size: 44449
+Shard 8 size: 40907
+Shard 9 size: 32051
+Shard 10 size: 56266
+Shard 11 size: 86358
+Shard 12 size: 44980
+Shard 13 size: 16141
+Shard 14 size: 32047
+Shard 15 size: 16085
+Shard 16 size: 83384
+Shard 17 size: 18293
+Shard 18 size: 38017
+Shard 19 size: 41616
+Shard 20 size: 80050
+Shard 21 size: 28674
+Shard 22 size: 55755
+Shard 23 size: 37579
+Shard 24 size: 36257
+Shard 25 size: 47210
+Shard 26 size: 64993
+Shard 27 size: 44550
+Shard 28 size: 34199
+Shard 29 size: 53771
+Shard 30 size: 46063
+优先将子集一 (L1/小长老) 骨干注入各自的 L0 分片保证骨干作为入口点...
+然后基于预先寻找的 L1 入口点注入剩余的所有 L0 数据...
+down_tier 各分片构建完成。
+=> L0 构建总耗时: 38.5895 秒
+开启搜索查询测试...
+=== 测试结果 ===
+QPS: 2527.13
+Recall@10: 0.89889
+Avg Visited Shards per Query: 20.0336 (out of 31)
+Avg Hops per Query (Total): 1116.29
+  - 非底层 Avg Hops per Query: 5.2634
+  - 底层 Avg Hops per Query: 1111.03
+  - 底层每个访问的分片平均 Avg Hops: 56.2366
+平均每个query发生的距离计算次数: 33666.5
+平均每次Hop发生的距离计算次数 (反映平均度数): 30.1592
+--- 真实图度数统计 ---
+up_tier (L1-only) 真实 L0 平均度数: 36.9389 (Nodes: 36984)
+Shard 0 真实 L0 平均度数: 39.5631 (Nodes: 55835)
+Shard 1 真实 L0 平均度数: 18.2968 (Nodes: 52415)
+Shard 2 真实 L0 平均度数: 29.3035 (Nodes: 51304)
+Shard 3 真实 L0 平均度数: 39.8543 (Nodes: 33891)
+Shard 4 真实 L0 平均度数: 37.3441 (Nodes: 25206)
+Shard 5 真实 L0 平均度数: 35.9953 (Nodes: 46650)
+Shard 6 真实 L0 平均度数: 29.3384 (Nodes: 22978)
+Shard 7 真实 L0 平均度数: 29.5233 (Nodes: 44449)
+Shard 8 真实 L0 平均度数: 27.6173 (Nodes: 40907)
+Shard 9 真实 L0 平均度数: 27.1752 (Nodes: 32051)
+Shard 10 真实 L0 平均度数: 39.4383 (Nodes: 56266)
+Shard 11 真实 L0 平均度数: 11.1851 (Nodes: 86358)
+Shard 12 真实 L0 平均度数: 13.3589 (Nodes: 44980)
+Shard 13 真实 L0 平均度数: 27.7775 (Nodes: 16141)
+Shard 14 真实 L0 平均度数: 28.9855 (Nodes: 32047)
+Shard 15 真实 L0 平均度数: 26.6271 (Nodes: 16085)
+Shard 16 真实 L0 平均度数: 28.6753 (Nodes: 83384)
+Shard 17 真实 L0 平均度数: 32.5291 (Nodes: 18293)
+Shard 18 真实 L0 平均度数: 30.0817 (Nodes: 38017)
+Shard 19 真实 L0 平均度数: 16.9213 (Nodes: 41616)
+Shard 20 真实 L0 平均度数: 38.4746 (Nodes: 80050)
+Shard 21 真实 L0 平均度数: 29.9785 (Nodes: 28674)
+Shard 22 真实 L0 平均度数: 15.9013 (Nodes: 55755)
+Shard 23 真实 L0 平均度数: 31.4428 (Nodes: 37579)
+Shard 24 真实 L0 平均度数: 34.9997 (Nodes: 36257)
+Shard 25 真实 L0 平均度数: 30.9399 (Nodes: 47210)
+Shard 26 真实 L0 平均度数: 36.5657 (Nodes: 64993)
+Shard 27 真实 L0 平均度数: 28.8796 (Nodes: 44550)
+Shard 28 真实 L0 平均度数: 28.3593 (Nodes: 34199)
+Shard 29 真实 L0 平均度数: 34.4255 (Nodes: 53771)
+Shard 30 真实 L0 平均度数: 34.4072 (Nodes: 46063)

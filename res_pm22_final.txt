@@ -1,0 +1,51 @@
+[override] PARTITION_METHOD=22
+[override] ALLOCATION_METHOD=2
+Loading test data from /home/taig/dry/dHNSW/hnswlib/datasets/glove-200-angular.hdf5...
+归一化数据集以支持 Angular (Cosine) 距离...
+构建 up_tier (Size: 36984)...
+up_tier 构建完成。
+训练 KMeans 进行聚类区分分片...
+==== 启用终极无敌连招：图感知稳健染色聚类 (Dijkstra Topology + KMeans++ Seeding) ====
+计算 L0 到 L1 的挂载权重和归属入口点...
+==== 启用 Method 22: GP-ANN 多层次图划分 + 重叠分片 ====
+  Coarse FM 1:1803   Coarse FM 2:711   Coarse FM 3:254   Coarse FM 4:179   Coarse FM 5:95   Coarse FM 6:109   Coarse FM 7:135   Coarse FM 8:65 
+  Fine FM 1:3746   Fine FM 2:1896   Fine FM 3:655   Fine FM 4:373   Fine FM 5:400 
+  图划分: 权重15567~63389 割边=634884
+  重叠分片: 6423 个L1节点复制到第二shard
+[索引膨胀率] 总分配数: 1356944 / 原始数据量: 1183514 => 膨胀率: 1.14654x (14.6538% overhead)
+[分配策略说明] L1用KMeans划分分片，L0通过搜索10个最近L1邻居进行投票:
+  ALLOCATION_METHOD=2: 找出最高票数，若max_vote>=2则分配到所有并列最高票分片；若最高票数只有1票则只分配到最近的那个分片
+构建 down_tier 各分片...
+Shard 0 size: 42378
+Shard 1 size: 50441
+Shard 2 size: 58335
+Shard 3 size: 30385
+Shard 4 size: 24153
+Shard 5 size: 47906
+Shard 6 size: 18996
+Shard 7 size: 39895
+Shard 8 size: 39731
+Shard 9 size: 30928
+Shard 10 size: 57279
+Shard 11 size: 140263
+Shard 12 size: 46302
+Shard 13 size: 15918
+Shard 14 size: 30446
+Shard 15 size: 13249
+Shard 16 size: 88113
+Shard 17 size: 16632
+Shard 18 size: 35443
+Shard 19 size: 44772
+Shard 20 size: 73306
+Shard 21 size: 25816
+Shard 22 size: 56050
+Shard 23 size: 38029
+Shard 24 size: 28903
+Shard 25 size: 45707
+Shard 26 size: 62962
+Shard 27 size: 43334
+Shard 28 size: 27407
+Shard 29 size: 48795
+Shard 30 size: 35070
+优先将子集一 (L1/小长老) 骨干注入各自的 L0 分片保证骨干作为入口点...
+然后基于预先寻找的 L1 入口点注入剩余的所有 L0 数据...

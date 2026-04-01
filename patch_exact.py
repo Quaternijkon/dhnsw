@@ -1,177 +1,137 @@
-with open("hnswlib/hnswalg.h", "r") as f:
-    lines = f.readlines()
+import re
 
-new_func = """
-    std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
-    searchBaseLayerST_MultiEP(
-        const std::vector<tableint>& ep_ids,
-        const void *data_point,
-        size_t ef,
-        BaseFilterFunctor* isIdAllowed = nullptr,
-        BaseSearchStopCondition<dist_t>* stop_condition = nullptr, long* local_l0_hops_counter = nullptr) const {
-        VisitedList *vl = visited_list_pool_->getFreeVisitedList();
-        vl_type *visited_array = vl->mass;
-        vl_type visited_array_tag = vl->curV;
+with open('examples/cpp/distributed_hnsw_hdf5.cpp', 'r') as f:
+    text = f.read()
 
-        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
-        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidate_set;
+# 1. Remove the if wrap
+text = text.replace(
+    "    if (PARTITION_METHOD != 20 && PARTITION_METHOD != 21 && PARTITION_METHOD != 22 && PARTITION_METHOD != 23) {\n    #pragma omp parallel for",
+    "    // Unified L0 Allocation\n    #pragma omp parallel for"
+)
 
-        dist_t lowerBound = std::numeric_limits<dist_t>::max();
-        for (tableint ep_id : ep_ids) {
-            visited_array[ep_id] = visited_array_tag;
-            if (bare_bone_search || 
-                (!isMarkedDeleted(ep_id) && ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(ep_id))))) {
-                char* ep_data = getDataByInternalId(ep_id);
-                dist_t dist = fstdistfunc_(data_point, ep_data, dist_func_param_);
-                if (collect_metrics) {
-                    metric_distance_computations_l0++;
-                    metric_distance_computations++;
-                }
-                if (dist < lowerBound) lowerBound = dist;
-                top_candidates.emplace(dist, ep_id);
-                if (!bare_bone_search && stop_condition) {
-                    stop_condition->add_point_to_result(getExternalLabel(ep_id), ep_data, dist);
-                }
-                candidate_set.emplace(-dist, ep_id);
-            } else {
-                candidate_set.emplace(-std::numeric_limits<dist_t>::max(), ep_id);
-            }
-            
-            bool flag_remove_extra = false;
-            if (!bare_bone_search && stop_condition) {
-                flag_remove_extra = stop_condition->should_remove_extra();
-            } else {
-                flag_remove_extra = top_candidates.size() > ef;
-            }
-            while (flag_remove_extra) {
-                tableint id = top_candidates.top().second;
-                dist_t t_dist = top_candidates.top().first;
-                top_candidates.pop();
-                if (!bare_bone_search && stop_condition) {
-                    stop_condition->remove_point_from_result(getExternalLabel(id), getDataByInternalId(id), t_dist);
-                    flag_remove_extra = stop_condition->should_remove_extra();
-                } else {
-                    flag_remove_extra = top_candidates.size() > ef;
-                }
-            }
-            if (!top_candidates.empty())
-                lowerBound = top_candidates.top().first;
-        }
-
-        while (!candidate_set.empty()) {
-            std::pair<dist_t, tableint> current_node_pair = candidate_set.top();
-            dist_t candidate_dist = -current_node_pair.first;
-
-            bool flag_stop_search;
-            if (bare_bone_search) {
-                flag_stop_search = candidate_dist > lowerBound;
-            } else {
-                if (stop_condition) {
-                    flag_stop_search = stop_condition->should_stop_search(candidate_dist, lowerBound);
-                } else {
-                    flag_stop_search = candidate_dist > lowerBound && top_candidates.size() == ef;
-                }
-            }
-            if (flag_stop_search) {
-                break;
-            }
-            candidate_set.pop();
-
-            tableint current_node_id = current_node_pair.second;
-            int *data = (int *) get_linklist0(current_node_id);
-            size_t size = getListCount((linklistsizeint*)data);
-            if (collect_metrics) {
-                metric_hops++;
-                metric_hops_l0++;
-                if (local_l0_hops_counter) (*local_l0_hops_counter)++;
-            }
-
-#ifdef USE_SSE
-            _mm_prefetch((char *) (visited_array + *(data + 1)), _MM_HINT_T0);
-            _mm_prefetch((char *) (visited_array + *(data + 1) + 64), _MM_HINT_T0);
-            _mm_prefetch(data_level0_memory_ + (*(data + 1)) * size_data_per_element_ + offsetData_, _MM_HINT_T0);
-            _mm_prefetch((char *) (data + 2), _MM_HINT_T0);
-#endif
-
-            for (size_t j = 1; j <= size; j++) {
-                int candidate_id = *(data + j);
-#ifdef USE_SSE
-                _mm_prefetch((char *) (visited_array + *(data + j + 1)), _MM_HINT_T0);
-                _mm_prefetch(data_level0_memory_ + (*(data + j + 1)) * size_data_per_element_ + offsetData_, _MM_HINT_T0);
-#endif
-                if (!(visited_array[candidate_id] == visited_array_tag)) {
-                    visited_array[candidate_id] = visited_array_tag;
-
-                    char *currObj1 = (getDataByInternalId(candidate_id));
-                    dist_t dist = fstdistfunc_(data_point, currObj1, dist_func_param_);
-                    if (collect_metrics) {
-                        metric_distance_computations_l0++;
-                        metric_distance_computations++;
-                    }
-
-                    bool flag_consider_candidate;
-                    if (!bare_bone_search && stop_condition) {
-                        flag_consider_candidate = stop_condition->should_consider_candidate(dist, lowerBound);
-                    } else {
-                        flag_consider_candidate = top_candidates.size() < ef || lowerBound > dist;
-                    }
-
-                    if (flag_consider_candidate) {
-                        candidate_set.emplace(-dist, candidate_id);
-#ifdef USE_SSE
-                        _mm_prefetch(data_level0_memory_ + candidate_set.top().second * size_data_per_element_ + offsetLevel0_, _MM_HINT_T0);
-#endif
-
-                        if (bare_bone_search || 
-                            (!isMarkedDeleted(candidate_id) && ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(candidate_id))))) {
-                            top_candidates.emplace(dist, candidate_id);
-                            if (!bare_bone_search && stop_condition) {
-                                stop_condition->add_point_to_result(getExternalLabel(candidate_id), currObj1, dist);
-                            }
-                        }
-
-                        bool flag_remove_extra = false;
-                        if (!bare_bone_search && stop_condition) {
-                            flag_remove_extra = stop_condition->should_remove_extra();
-                        } else {
-                            flag_remove_extra = top_candidates.size() > ef;
-                        }
-                        while (flag_remove_extra) {
-                            tableint id = top_candidates.top().second;
-                            dist_t t_dist = top_candidates.top().first;
-                            top_candidates.pop();
-                            if (!bare_bone_search && stop_condition) {
-                                stop_condition->remove_point_from_result(getExternalLabel(id), getDataByInternalId(id), t_dist);
-                                flag_remove_extra = stop_condition->should_remove_extra();
-                            } else {
-                                flag_remove_extra = top_candidates.size() > ef;
-                            }
-                        }
-
-                        if (!top_candidates.empty())
-                            lowerBound = top_candidates.top().first;
-                    }
-                }
-            }
-        }
-
-        visited_list_pool_->releaseVisitedList(vl);
-        return top_candidates;
+# 2. Replace the else block and close the for loop manually
+target_else = """        point_to_shard[i] = target_shards[0]; // primary
+        point_to_shards[i] = target_shards; // all redundancies
     }
-"""
+    } else {
+        // PARTITION_METHOD==20或21或22: L0已直接用KMeans分配，point_to_shard[i]已设置
+        // 只需填充point_to_shards[i]（单分配，除非Method22有extra副本）
+        #pragma omp parallel for
+        for (size_t i = 0; i < N; ++i)
+            point_to_shards[i] = {(int)point_to_shard[i]};
+        // Method 22: 把extra22_map中的副本L1节点也加入第二shard
+        if (PARTITION_METHOD == 22) {
+            for (auto& kv : extra22_map) {
+                size_t lbl = kv.first;
+                int eshard = kv.second;
+                point_to_shards[lbl].push_back(eshard);
+            }
+            cout << "  Method22副本插入: " << extra22_map.size() << " 节点加入第二shard" << endl;
+        }
+    }"""
 
-index = -1
-for i in range(len(lines)):
-    if "visited_list_pool_->releaseVisitedList(vl);" in lines[i] and "return top_candidates;" in lines[i+1] and "}" in lines[i+2]:
-        print("Found line:", i)
-        index = i + 2
-        break
+rep_else = """        point_to_shard[i] = target_shards[0]; // primary
+        point_to_shards[i] = target_shards; // all redundancies
+        
+        if (PARTITION_METHOD == 22) {
+            auto it = extra22_map.find(i);
+            if (it != extra22_map.end()) {
+                int eshard = it->second;
+                if (std::find(point_to_shards[i].begin(), point_to_shards[i].end(), eshard) == point_to_shards[i].end()) {
+                    point_to_shards[i].push_back(eshard);
+                }
+            }
+        }
+    }"""
 
-if index != -1:
-    lines.insert(index + 1, new_func + "\n")
-    with open("hnswlib/hnswalg.h", "w") as f:
-        f.writelines(lines)
-    print("Patched successfully")
+# 3. Apply routing EPS patch:
+target_eps_1 = """            for (const auto& cand : candidates) {
+                int shard = point_to_shard[cand.second];
+                if (allowed_shards.count(shard) == 0) continue;
+                if (!USE_MULTIPLE_ENTRY_POINTS) {
+                    if (shard_to_eps.find(shard) == shard_to_eps.end())
+                        shard_to_eps[shard].push_back(cand.second);
+                } else {
+                    shard_to_eps[shard].push_back(cand.second);
+                }
+            }"""
+
+rep_eps_1 = """            for (const auto& cand : candidates) {
+                for (int shard : point_to_shards[cand.second]) {
+                    if (allowed_shards.count(shard) == 0) continue;
+                    if (!USE_MULTIPLE_ENTRY_POINTS) {
+                        if (shard_to_eps.find(shard) == shard_to_eps.end())
+                            shard_to_eps[shard].push_back(cand.second);
+                    } else {
+                        shard_to_eps[shard].push_back(cand.second);
+                    }
+                }
+            }"""
+
+target_eps_2 = """            for (int c : allowed_shards) {
+                if (shard_to_eps.find(c) == shard_to_eps.end() && shards[c] != nullptr) {
+                    // 找这个shard里距离query最近的L1节点（通过up_tier全量候选找）
+                    for (const auto& cand : candidates) {
+                        if (point_to_shard[cand.second] == c) {
+                            shard_to_eps[c].push_back(cand.second);
+                            break;
+                        }
+                    }"""
+
+rep_eps_2 = """            for (int c : allowed_shards) {
+                if (shard_to_eps.find(c) == shard_to_eps.end() && shards[c] != nullptr) {
+                    // 找这个shard里距离query最近的L1节点（通过up_tier全量候选找）
+                    bool found = false;
+                    for (const auto& cand : candidates) {
+                        for (int shard : point_to_shards[cand.second]) {
+                            if (shard == c) {
+                                shard_to_eps[c].push_back(cand.second);
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (found) break;
+                    }"""
+                    
+target_eps_3 = """        } else {
+            for (const auto& cand : candidates) {
+                int shard = point_to_shard[cand.second];
+                if (!USE_MULTIPLE_ENTRY_POINTS) {
+                    if (shard_to_eps.find(shard) == shard_to_eps.end()) {
+                        shard_to_eps[shard].push_back(cand.second); // 只保留最近的
+                    }
+                } else {
+                    shard_to_eps[shard].push_back(cand.second); // 保留全部
+                }
+            }
+        }"""
+        
+rep_eps_3 = """        } else {
+            for (const auto& cand : candidates) {
+                for (int shard : point_to_shards[cand.second]) {
+                    if (!USE_MULTIPLE_ENTRY_POINTS) {
+                        if (shard_to_eps.find(shard) == shard_to_eps.end()) {
+                            shard_to_eps[shard].push_back(cand.second); // 只保留最近的
+                        }
+                    } else {
+                        shard_to_eps[shard].push_back(cand.second); // 保留全部
+                    }
+                }
+            }
+        }"""
+
+if target_else in text:
+    text = text.replace(target_else, rep_else)
+    print("Replaced else block")
 else:
-    print("Could not find the insertion point.")
+    print("Could not find else block")
 
+if target_eps_1 in text: text = text.replace(target_eps_1, rep_eps_1); print("Replaced EPS 1")
+else: print("EPS 1 fail")
+if target_eps_2 in text: text = text.replace(target_eps_2, rep_eps_2); print("Replaced EPS 2")
+else: print("EPS 2 fail")
+if target_eps_3 in text: text = text.replace(target_eps_3, rep_eps_3); print("Replaced EPS 3")
+else: print("EPS 3 fail")
+
+with open('examples/cpp/distributed_hnsw_hdf5.cpp', 'w') as f:
+    f.write(text)

@@ -1,0 +1,2 @@
+g++ -O3 -march=native -fopenmp -std=c++14 -I./ -I./hnswlib -I/usr/include/hdf5/serial examples/cpp/baseline_optimal.cpp -o baseline_optimal -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lhdf5
+make: *** [Makefile.baseline:9: baseline_optimal] Interrupt
